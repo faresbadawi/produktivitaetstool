@@ -1,0 +1,62 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fares Badawi – Produktivitätstool</title>
+<style>
+ :root{color-scheme:dark}
+ body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0e1424;color:#fff;
+      display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
+ .card{width:100%;max-width:440px;background:rgba(22,30,52,.85);border:1px solid rgba(255,255,255,.2);
+       border-radius:24px;padding:26px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+ h1{font-size:18pt;margin:0 0 4px}
+ p{color:rgba(255,255,255,.75);font-size:10.5pt;margin:4px 0 16px}
+ input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.25);
+       background:rgba(255,255,255,.08);color:#fff;font-size:12pt;margin-bottom:12px}
+ button{width:100%;padding:14px;border:0;border-radius:16px;font-size:12pt;font-weight:bold;cursor:pointer;
+        background:#5a96ff;color:#fff}
+ button.stop{background:#e05a4b}
+ #msg{font-size:10pt;margin-top:12px;min-height:16px}
+ video{width:100%;border-radius:12px;margin-top:12px;display:none;background:#000}
+</style></head><body>
+<div class="card">
+ <h1>Produktivitätstool</h1>
+ <p>Diesen Bildschirm für die Fernsteuerung freigeben. Passwort eingeben und auf „Bildschirm teilen“ tippen.</p>
+ <input id="pw" type="password" placeholder="Kopplungs-Passwort" autocomplete="off">
+ <button id="btn">Bildschirm teilen</button>
+ <div id="msg"></div>
+ <video id="v" autoplay muted playsinline></video>
+</div>
+<script>
+const btn=document.getElementById('btn'),msg=document.getElementById('msg'),
+      v=document.getElementById('v'),pw=document.getElementById('pw');
+let base=null,stream=null,timer=null,sending=false;
+fetch('backend.json?t='+Date.now()).then(r=>r.json()).then(j=>{base=(j.url||'').replace(/\/+$/,'');})
+  .catch(()=>{msg.textContent='Backend-Adresse nicht gefunden. Läuft das Tool auf dem PC?';});
+async function start(){
+  if(!base){msg.textContent='Noch keine Backend-Adresse geladen – kurz warten und neu laden.';return;}
+  const p=pw.value.trim(); if(!p){msg.textContent='Bitte Passwort eingeben.';return;}
+  msg.textContent='Prüfe Passwort…';
+  try{const r=await fetch(base+'/'+encodeURIComponent(p)+'/ping',{cache:'no-store'});
+      if(r.status!==204){msg.textContent='Passwort falsch oder Backend offline.';return;}}
+  catch(e){msg.textContent='Verbindung fehlgeschlagen. VPN/Firewall?';return;}
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'monitor',frameRate:5},audio:false});}
+  catch(e){msg.textContent='Freigabe abgebrochen.';return;}
+  v.srcObject=stream; v.style.display='block';
+  stream.getVideoTracks()[0].onended=stop;
+  btn.textContent='Teilen beenden'; btn.className='stop';
+  msg.textContent='Teile Bildschirm ✓';
+  const ep=base+'/'+encodeURIComponent(p)+'/frame';
+  const cv=document.createElement('canvas');
+  timer=setInterval(async()=>{
+    if(sending||v.videoWidth===0)return; sending=true;
+    cv.width=v.videoWidth; cv.height=v.videoHeight;
+    cv.getContext('2d').drawImage(v,0,0);
+    cv.toBlob(async b=>{ try{await fetch(ep+'?w='+v.videoWidth+'&h='+v.videoHeight,{method:'POST',body:b});}catch(e){} sending=false; },'image/jpeg',0.6);
+  },350);
+}
+function stop(){
+  if(timer){clearInterval(timer);timer=null;}
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  v.style.display='none'; btn.textContent='Bildschirm teilen'; btn.className=''; msg.textContent='Beendet.';
+}
+btn.onclick=()=>{ (timer||stream)?stop():start(); };
+</script></body></html>
